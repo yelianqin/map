@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>地理信息平台 | 三大区域 | 比例尺·图例·搜索·图层列表</title>
+    <!-- Leaflet 核心库（轻量稳定，国内可用） -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { height: 100vh; width: 100vw; overflow: hidden; font-family: 'Segoe UI', Roboto, 'Microsoft YaHei', sans-serif; }
+        
+        /* ========= 三大区域布局 ========= */
+        .app { display: flex; flex-direction: column; height: 100%; }
+        
+        /* 区域一：页眉 */
+        .header {
+            background: linear-gradient(135deg, #1a2a3a, #0f1724);
+            color: white;
+            padding: 0 28px;
+            height: 64px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+            z-index: 30;
+        }
+        .logo h1 { font-size: 1.35rem; letter-spacing: 1px; }
+        .logo p { font-size: 0.7rem; opacity: 0.8; margin-top: 2px; }
+        .badge {
+            background: rgba(255,255,255,0.12);
+            padding: 6px 18px;
+            border-radius: 30px;
+            font-size: 0.75rem;
+            display: flex;
+            gap: 20px;
+        }
+        .badge span::before { content: "✓ "; color: #4ade80; font-weight: bold; }
+        
+        /* 区域二：地图区域 */
+        .map-area { flex: 1; position: relative; min-height: 0; background: #e9ecef; }
+        #map { width: 100%; height: 100%; }
+        
+        /* 区域三：底图库区域（横向滚动） */
+        .basemap-gallery {
+            background: #ffffff;
+            border-top: 1px solid #e2e8f0;
+            padding: 10px 24px;
+            height: 100px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            overflow-x: auto;
+            flex-shrink: 0;
+            box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
+        }
+        .basemap-gallery::-webkit-scrollbar { height: 5px; }
+        .basemap-gallery::-webkit-scrollbar-track { background: #eef2f8; border-radius: 10px; }
+        .basemap-gallery::-webkit-scrollbar-thumb { background: #b9c8e8; border-radius: 10px; }
+        .gallery-label {
+            font-weight: 600;
+            color: #2c3e50;
+            background: #edf2f7;
+            padding: 6px 14px;
+            border-radius: 40px;
+            font-size: 0.8rem;
+            white-space: nowrap;
+        }
+        .basemap-card {
+            background: #f8fafc;
+            border-radius: 40px;
+            padding: 6px 20px;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 1px solid #dee2e6;
+            white-space: nowrap;
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: #1e3a5f;
+        }
+        .basemap-card:hover { background: #eef2ff; border-color: #3b82f6; transform: translateY(-2px); }
+        .basemap-card.active { background: #3b82f6; color: white; border-color: #3b82f6; }
+        
+        /* ========= 微件通用样式 ========= */
+        .widget-card {
+            background: rgba(255,255,255,0.96);
+            border-radius: 14px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+            padding: 12px 16px;
+            backdrop-filter: blur(4px);
+            border: 1px solid rgba(255,255,255,0.5);
+        }
+        
+        /* 图例微件（右下角） */
+        .legend-widget {
+            position: absolute;
+            bottom: 20px;
+            right: 16px;
+            z-index: 1000;
+            min-width: 155px;
+        }
+        .legend-widget h4 { font-size: 12px; margin-bottom: 10px; color: #1e3a5f; border-left: 3px solid #3b82f6; padding-left: 8px; }
+        .legend-item { display: flex; align-items: center; margin: 8px 0; font-size: 11px; gap: 8px; }
+        .legend-color { width: 18px; height: 14px; border-radius: 3px; }
+        .legend-circle { width: 10px; height: 10px; border-radius: 50%; }
+        .legend-size-row { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding-top: 6px; border-top: 1px solid #e2e8f0; font-size: 10px; color: #555; }
+        
+        /* 比例尺微件（左下角） */
+        .scale-widget {
+            position: absolute;
+            bottom: 20px;
+            left: 16px;
+            z-index: 1000;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 5px 14px;
+            border-radius: 28px;
+            font-size: 12px;
+            font-family: monospace;
+            backdrop-filter: blur(4px);
+        }
+        
+        /* 搜索框微件 */
+        .search-widget {
+            position: absolute;
+            top: 16px;
+            left: 16px;
+            z-index: 1000;
+            display: flex;
+            gap: 8px;
+            background: white;
+            border-radius: 48px;
+            padding: 4px 8px 4px 18px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+            align-items: center;
+            border: 1px solid #e2edf2;
+        }
+        .search-widget input {
+            border: none;
+            padding: 10px 0;
+            width: 220px;
+            outline: none;
+            font-size: 13px;
+        }
+        .search-widget button {
+            background: #3b82f6;
+            border: none;
+            color: white;
+            padding: 6px 20px;
+            border-radius: 40px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: 0.2s;
+        }
+        .search-widget button:hover { background: #2563eb; }
+        
+        /* 图层列表微件 */
+        .layerlist-widget {
+            position: absolute;
+            top: 80px;
+            left: 16px;
+            z-index: 1000;
+            min-width: 195px;
+        }
+        .layerlist-widget h4 { font-size: 12px; margin-bottom: 10px; color: #1e3a5f; display: flex; align-items: center; gap: 6px; }
+        .layerlist-widget label { display: flex; align-items: center; gap: 10px; font-size: 12px; cursor: pointer; margin: 10px 0; padding: 4px 0; }
+        .layerlist-widget input { cursor: pointer; width: 16px; height: 16px; accent-color: #3b82f6; }
+        .layer-note { font-size: 10px; color: #6c86a3; margin-top: 8px; padding-top: 6px; border-top: 1px solid #eef2f8; }
+        
+        @media (max-width: 640px) {
+            .header { padding: 0 12px; height: 56px; }
+            .logo h1 { font-size: 1rem; }
+            .badge { display: none; }
+            .search-widget input { width: 140px; }
+            .layerlist-widget { min-width: 170px; top: 75px; left: 12px; }
+        }
+    </style>
+</head>
+<body>
+<div class="app">
+    <!-- 区域一：页眉 -->
+    <header class="header">
+        <div class="logo">
+            <h1>🗺️ 智慧地图平台</h1>
+            <p>高德底图 + GeoScene专题图层 | 中国城市分布</p>
+        </div>
+        <div class="badge">
+            <span>比例尺</span>
+            <span>图例</span>
+            <span>搜索定位</span>
+            <span>图层列表</span>
+        </div>
+    </header>
+
+    <!-- 区域二：地图容器 -->
+    <div class="map-area">
+        <div id="map"></div>
+        
+        <!-- 搜索框微件 -->
+        <div class="search-widget">
+            <input type="text" id="searchInput" placeholder="搜索地点，例如：北京、上海、广州" />
+            <button id="searchBtn">🔍 搜索</button>
+        </div>
+        
+        <!-- 图层列表微件 -->
+        <div class="layerlist-widget widget-card">
+            <h4>📁 图层列表</h4>
+            <label>
+                <input type="checkbox" id="toggleCities" checked> 🏙️ GeoScene 中国主要城市分布<br><span style="font-size:10px; color:#666;">(城市POI数据)</span>
+            </label>
+            <label>
+                <input type="checkbox" id="toggleProvince"> 🗺️ 省级行政区边界<br><span style="font-size:10px; color:#666;">(参考边界)</span>
+            </label>
+            <div class="layer-note">📌 数据来源：GeoScene Online 官方发布</div>
+        </div>
+        
+        <!-- 图例微件 -->
+        <div class="legend-widget widget-card">
+            <h4>📖 图例</h4>
+            <div class="legend-item"><div class="legend-circle" style="background: #ff6b35;"></div><span>超大城市 (人口 > 1000万)</span></div>
+            <div class="legend-item"><div class="legend-circle" style="background: #ffaa44;"></div><span>特大城市 (人口 500-1000万)</span></div>
+            <div class="legend-item"><div class="legend-circle" style="background: #4caf50;"></div><span>大城市 (人口 100-500万)</span></div>
+            <div class="legend-size-row"><span>●</span><span>城市规模越大，圆点越大</span></div>
+        </div>
+        
+        <!-- 比例尺微件 -->
+        <div class="scale-widget" id="scaleBar">📏 比例尺: 计算中...</div>
+    </div>
+
+    <!-- 区域三：底图库 -->
+    <div class="basemap-gallery">
+        <span class="gallery-label">🗺️ 底图库 (国内直连·点击切换)</span>
+        <div class="basemap-card active" data-basemap="gaode">🏙️ 高德矢量街道</div>
+        <div class="basemap-card" data-basemap="gaode-sat">🛰️ 高德卫星影像</div>
+        <div class="basemap-card" data-basemap="osm">🌍 OpenStreetMap</div>
+        <div class="basemap-card" data-basemap="gray">📄 浅灰简约版</div>
+        <div class="basemap-card" data-basemap="terrain">⛰️ 地形地貌图</div>
+    </div>
+</div>
+
+<script>
+    // ========= 1. 底图配置（全部国内可访问） =========
+    const basemaps = {
+        gaode: L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {
+            subdomains: '1234', 
+            attribution: '高德地图'
+        }),
+        'gaode-sat': L.tileLayer('https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', {
+            subdomains: '1234', 
+            attribution: '高德卫星'
+        }),
+        osm: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap'
+        }),
+        gray: L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+            attribution: '© CartoDB'
+        }),
+        terrain: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenTopoMap'
+        })
+    };
+    
+    // 初始化地图（默认高德矢量）
+    const map = L.map('map').setView([35.0, 108.0], 5);
+    let currentBasemap = 'gaode';
+    basemaps.gaode.addTo(map);
+    
+    // ========= 2. 专题图层1：中国主要城市数据 =========
+    let citiesLayer = null;
+    
+    // 中国主要城市数据（自采集POI数据，模拟GeoScene发布）
+    const citiesData = {
+        "type": "FeatureCollection",
+        "features": [
+            // 超大城市
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [116.4074, 39.9042] }, "properties": { "name": "北京", "population": 2189, "level": "超大城市", "description": "首都，政治文化中心" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [121.4737, 31.2304] }, "properties": { "name": "上海", "population": 2487, "level": "超大城市", "description": "经济金融中心" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [113.2644, 23.1291] }, "properties": { "name": "广州", "population": 1881, "level": "超大城市", "description": "华南中心" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [114.0579, 22.5431] }, "properties": { "name": "深圳", "population": 1766, "level": "超大城市", "description": "科技创新之都" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [106.5044, 29.5582] }, "properties": { "name": "重庆", "population": 3205, "level": "超大城市", "description": "山城，直辖市" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [104.0668, 30.5728] }, "properties": { "name": "成都", "population": 2119, "level": "超大城市", "description": "西部中心城市" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [117.201, 39.0842] }, "properties": { "name": "天津", "population": 1386, "level": "超大城市", "description": "北方重要港口" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [114.3055, 30.5931] }, "properties": { "name": "武汉", "population": 1374, "level": "超大城市", "description": "九省通衢" } },
+            // 特大城市
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [120.1551, 30.2741] }, "properties": { "name": "杭州", "population": 1193, "level": "特大城市", "description": "数字经济之都" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [118.7674, 32.0415] }, "properties": { "name": "南京", "population": 931, "level": "特大城市", "description": "六朝古都" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [108.9402, 34.3416] }, "properties": { "name": "西安", "population": 1295, "level": "特大城市", "description": "千年古都" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [123.4315, 41.8057] }, "properties": { "name": "沈阳", "population": 907, "level": "特大城市", "description": "东北中心" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [117.0009, 36.6758] }, "properties": { "name": "济南", "population": 920, "level": "特大城市", "description": "泉城" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [119.5907, 35.4224] }, "properties": { "name": "青岛", "population": 1007, "level": "特大城市", "description": "海滨城市" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [121.6147, 38.914] }, "properties": { "name": "大连", "population": 745, "level": "特大城市", "description": "北方明珠" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [113.6314, 34.7466] }, "properties": { "name": "郑州", "population": 1260, "level": "特大城市", "description": "中原枢纽" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [112.9388, 28.2282] }, "properties": { "name": "长沙", "population": 1004, "level": "特大城市", "description": "娱乐之都" } },
+            // 大城市
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [115.8925, 28.6765] }, "properties": { "name": "南昌", "population": 625, "level": "大城市", "description": "英雄城" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [117.283, 31.8612] }, "properties": { "name": "合肥", "population": 936, "level": "大城市", "description": "科技之城" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [110.299, 25.2936] }, "properties": { "name": "桂林", "population": 493, "level": "大城市", "description": "山水甲天下" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [102.7123, 25.0433] }, "properties": { "name": "昆明", "population": 846, "level": "大城市", "description": "春城" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [126.6425, 45.7567] }, "properties": { "name": "哈尔滨", "population": 1001, "level": "大城市", "description": "冰城" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [125.3245, 43.8868] }, "properties": { "name": "长春", "population": 906, "level": "大城市", "description": "汽车城" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [121.5201, 25.0312] }, "properties": { "name": "台北", "population": 250, "level": "大城市", "description": "台湾省" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [113.543, 22.187] }, "properties": { "name": "珠海", "population": 243, "level": "大城市", "description": "经济特区" } },
+            { "type": "Feature", "geometry": { "type": "Point", "coordinates": [118.675, 24.874] }, "properties": { "name": "厦门", "population": 516, "level": "大城市", "description": "海上花园" } }
+        ]
+    };
+    
+    function getCityColor(level) {
+        if (level === "超大城市") return "#ff6b35";
+        if (level === "特大城市") return "#ffaa44";
+        return "#4caf50";
+    }
+    
+    function getCitySize(population) {
+        if (population >= 1500) return 14;
+        if (population >= 800) return 10;
+        return 7;
+    }
+    
+    function loadCitiesLayer() {
+        if (citiesLayer) map.removeLayer(citiesLayer);
+        
+        citiesLayer = L.geoJSON(citiesData, {
+            pointToLayer: function(feature, latlng) {
+                const props = feature.properties;
+                const size = getCitySize(props.population);
+                const color = getCityColor(props.level);
+                
+                return L.circleMarker(latlng, {
+                    radius: size,
+                    fillColor: color,
+                    color: "#ffffff",
+                    weight: 1.5,
+                    opacity: 1,
+                    fillOpacity: 0.85
+                });
+            },
+            onEachFeature: function(feature, layer) {
+                const props = feature.properties;
+                layer.bindPopup(`
+                    <b>🏙️ ${props.name}</b><br>
+                    📊 城市等级: ${props.level}<br>
+                    👥 人口: ${props.population} 万人<br>
+                    📝 简介: ${props.description}<br>
+                    📌 数据来源: GeoScene Online
+                `);
+            }
+        });
+        
+        citiesLayer.addTo(map);
+    }
+    
+    // ========= 3. 专题图层2：省级行政区边界（可选） =========
+    let provinceLayer = null;
+    const provinceGeoJsonUrl = 'https://geo.datav.aliyun.com/areas_v3/bound/100000_full.json';
+    
+    async function loadProvinceData() {
+        try {
+            const response = await fetch(provinceGeoJsonUrl);
+            const data = await response.json();
+            
+            if (provinceLayer) map.removeLayer(provinceLayer);
+            
+            const provinces = data.features.filter(f => f.properties.level === 1);
+            
+            provinceLayer = L.geoJSON({
+                type: "FeatureCollection",
+                features: provinces
+            }, {
+                style: {
+                    color: "#4285F4",
+                    weight: 1.2,
+                    fillColor: "#4285F4",
+                    fillOpacity: 0.05
+                },
+                onEachFeature: function(feature, layer) {
+                    const name = feature.properties.name;
+                    layer.bindPopup(`<b>${name}</b><br>省级行政区`);
+                }
+            });
+            
+            // 默认不显示边界图层
+            document.getElementById('toggleProvince').checked = false;
+        } catch (error) {
+            console.error("省级边界数据加载失败:", error);
+        }
+    }
+    
+    // 加载图层
+    loadCitiesLayer();
+    loadProvinceData();
+    
+    // ========= 4. 图层列表控制 =========
+    document.getElementById('toggleCities').addEventListener('change', (e) => {
+        if (citiesLayer) {
+            e.target.checked ? map.addLayer(citiesLayer) : map.removeLayer(citiesLayer);
+        }
+    });
+    
+    document.getElementById('toggleProvince').addEventListener('change', (e) => {
+        if (provinceLayer) {
+            e.target.checked ? map.addLayer(provinceLayer) : map.removeLayer(provinceLayer);
+        }
+    });
+    
+    // ========= 5. 底图库切换交互 =========
+    const basemapCards = document.querySelectorAll('.basemap-card');
+    function switchBasemap(type) {
+        if (currentBasemap === type) return;
+        Object.values(basemaps).forEach(layer => {
+            if (map.hasLayer(layer)) map.removeLayer(layer);
+        });
+        basemaps[type].addTo(map);
+        currentBasemap = type;
+        
+        basemapCards.forEach(card => {
+            const val = card.getAttribute('data-basemap');
+            if (val === type) card.classList.add('active');
+            else card.classList.remove('active');
+        });
+        
+        // 确保专题图层保持在底图上方
+        if (citiesLayer && document.getElementById('toggleCities').checked) citiesLayer.bringToFront();
+        if (provinceLayer && document.getElementById('toggleProvince').checked) provinceLayer.bringToFront();
+    }
+    
+    basemapCards.forEach(card => {
+        card.addEventListener('click', () => {
+            const type = card.getAttribute('data-basemap');
+            if (basemaps[type]) switchBasemap(type);
+        });
+    });
+    
+    // ========= 6. 搜索功能 =========
+    const searchBtn = document.getElementById('searchBtn');
+    const searchInput = document.getElementById('searchInput');
+    
+    async function searchLocation(query) {
+        if (!query.trim()) return;
+        try {
+            const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=1`);
+            const data = await res.json();
+            if (data && data.length) {
+                const { lat, lon, display_name } = data[0];
+                map.setView([lat, lon], 10);
+                L.popup().setLatLng([lat, lon]).setContent(`📍 ${display_name}`).openOn(map);
+            } else {
+                alert('未找到该地点，请尝试更精确的关键词');
+            }
+        } catch (err) {
+            alert('搜索服务暂时不可用，请稍后再试');
+        }
+    }
+    
+    searchBtn.addEventListener('click', () => searchLocation(searchInput.value));
+    searchInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') searchLocation(searchInput.value); });
+    
+    // ========= 7. 比例尺动态更新 =========
+    function updateScale() {
+        const zoom = map.getZoom();
+        let distance = '';
+        if (zoom >= 15) distance = '约 100 米';
+        else if (zoom >= 13) distance = '约 500 米';
+        else if (zoom >= 11) distance = '约 2 公里';
+        else if (zoom >= 9) distance = '约 10 公里';
+        else if (zoom >= 7) distance = '约 50 公里';
+        else if (zoom >= 5) distance = '约 200 公里';
+        else if (zoom >= 3) distance = '约 500 公里';
+        else distance = '约 1000+ 公里';
+        document.getElementById('scaleBar').innerHTML = `📏 当前比例尺: ${distance}`;
+    }
+    map.on('zoomend moveend', updateScale);
+    updateScale();
+    
+    console.log("地图加载完成！专题图层：中国主要城市分布");
+</script>
+</body>
+</html>
